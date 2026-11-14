@@ -27,6 +27,7 @@ CHECK_EVERY = int(os.getenv("CHECK_EVERY", "60"))
 TZ = ZoneInfo("Europe/Paris")
 
 ERR = re.compile(r"Traceback|ERROR|CRITICAL|Exception", re.I)
+QUIET = re.compile(r'"level":"(debug|info|warn)"|OCSP', re.I)  # обычные записи Caddy: не ошибки
 FATAL = re.compile(r"unable to open database file|Too many open files|database is locked|MemoryError", re.I)
 NAMES = {"budget-bot": "💶 Бюджет", "french-bot": "🇫🇷 Французский", "nice-news": "🗞 Новости Ниццы",
          "dnevnik": "📚 Дневники", "caddy": "🔒 Caddy (сайты/HTTPS)"}
@@ -182,7 +183,7 @@ def check_once(last_check: str):
         if FATAL.search(recent):
             restart(svc, f"в журнале фатальная ошибка «{FATAL.search(recent).group(0)}»")
             continue
-        errs = [line for line in recent.splitlines() if ERR.search(line)]
+        errs = [line for line in recent.splitlines() if ERR.search(line) and not QUIET.search(line)]
         if errs and not throttled(f"err:{svc}", 60):
             notify(f"⚠️ <b>{NAMES.get(svc, svc)}</b>: ошибки в журнале (работает, но стоит глянуть).\n\n"
                    f"<pre>{esc(chr(10).join(recent.splitlines()[-12:])[-1500:])}</pre>",
