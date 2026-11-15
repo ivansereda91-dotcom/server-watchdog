@@ -28,6 +28,12 @@ TZ = ZoneInfo("Europe/Paris")
 
 ERR = re.compile(r"Traceback|ERROR|CRITICAL|Exception", re.I)
 QUIET = re.compile(r'"level":"(debug|info|warn)"|OCSP', re.I)  # обычные записи Caddy: не ошибки
+# Кратковременные сетевые сбои: Telegram не ответил, посетитель закрыл вкладку и т. п.
+# По одной строке не тревожим — только если сбои идут подряд NOISE_MINUTES минут.
+NOISE = re.compile(r"TelegramNetworkError|TelegramServerError|Bad Gateway|Gateway Timeout|Request timeout|"
+                   r"Service Unavailable|ServerDisconnected|ClientConnector|ClientOSError|Connection reset|"
+                   r"timed out|context canceled|aborting with incomplete response|getUpdates", re.I)
+NOISE_MINUTES = int(os.getenv("NOISE_MINUTES", "15"))
 FATAL = re.compile(r"unable to open database file|Too many open files|database is locked|MemoryError", re.I)
 NAMES = {"budget-bot": "💶 Бюджет", "french-bot": "🇫🇷 Французский", "nice-news": "🗞 Новости Ниццы",
          "dnevnik": "📚 Дневники", "caddy": "🔒 Caddy (сайты/HTTPS)"}
@@ -170,6 +176,7 @@ def disk_mem() -> tuple[int, int]:
 # ---------- главный цикл проверок ----------
 
 http_fail = {}
+noise_since = {}  # сервис -> (начало, последний) сетевых сбоев
 
 
 def check_once(last_check: str):
@@ -183,12 +190,23 @@ def check_once(last_check: str):
         if FATAL.search(recent):
             restart(svc, f"в журнале фатальная ошибка «{FATAL.search(recent).group(0)}»")
             continue
-        errs = [line for line in recent.splitlines() if ERR.search(line) and not QUIET.search(line)]
+        bad = [line for line in recent.splitlines() if ERR.search(line) and not QUIET.search(line)]
+        errs = [line for line in bad if not NOISE.search(line)]
+        noise = [line for line in bad if NOISE.search(line)]
+        kb = [[{"text": "🔁 Перезапустить", "callback_data": f"restart:{svc}"},
+               {"text": "📜 Журнал", "callback_data": f"logs:{svc}"}]]
         if errs and not throttled(f"err:{svc}", 60):
             notify(f"⚠️ <b>{NAMES.get(svc, svc)}</b>: ошибки в журнале (работает, но стоит глянуть).\n\n"
-                   f"<pre>{esc(chr(10).join(recent.splitlines()[-12:])[-1500:])}</pre>",
-                   kb=[[{"text": "🔁 Перезапустить", "callback_data": f"restart:{svc}"},
-                         {"text": "📜 Журнал", "callback_data": f"logs:{svc}"}]])
+                   f"<pre>{esc(chr(10).join(errs[-12:])[-1500:])}</pre>", kb=kb)
+        first, last = noise_since.get(svc, (0, 0))
+        if noise:
+            if time.time() - last > 5 * 60:  # перерыв больше 5 минут — считаем заново
+                first = time.time()
+            noise_since[svc] = (first, time.time())
+            mins = (time.time() - first) / 60
+            if mins >= NOISE_MINUTES and not throttled(f"noise:{svc}", 60):
+                notify(f"📶 <b>{NAMES.get(svc, svc)}</b>: сетевые сбои идут уже {round(mins)} мин подряд. "
+                       f"Возможно, проблемы со связью.\n\n<pre>{esc(chr(10).join(noise[-6:])[-1500:])}</pre>", kb=kb)
         url = HTTP_CHECKS.get(svc)
         if url:
             if http_ok(url):
