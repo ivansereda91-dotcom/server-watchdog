@@ -37,7 +37,8 @@ NOISE_MINUTES = int(os.getenv("NOISE_MINUTES", "15"))
 FATAL = re.compile(r"unable to open database file|Too many open files|database is locked|MemoryError", re.I)
 NAMES = {"budget-bot": "💶 Бюджет", "french-bot": "🇫🇷 Французский", "nice-news": "🗞 Новости Ниццы",
          "dnevnik": "📚 Дневники", "caddy": "🔒 Caddy (сайты/HTTPS)",
-         "spiski": "📝 Списки"}
+         "spiski": "📝 Списки",
+         "zadachi": "📌 Задачи"}
 
 lock = threading.Lock()
 
